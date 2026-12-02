@@ -9,13 +9,13 @@ import java.io.Serializable;
 import java.time.LocalDate;
 import java.util.Objects;
 import org.eclipse.cargotracker.domain.model.location.Location;
-import org.eclipse.cargotracker.domain.shared.AbstractSpecification;
+import org.eclipse.cargotracker.domain.shared.Specification;
 
 /**
  * Route specification. Describes where a cargo origin and destination is, and the arrival deadline.
  */
 @Embeddable
-public class RouteSpecification extends AbstractSpecification<Itinerary> implements Serializable {
+public class RouteSpecification implements Specification<Itinerary>, Serializable {
 
   private static final long serialVersionUID = 1L;
 
@@ -61,6 +61,14 @@ public class RouteSpecification extends AbstractSpecification<Itinerary> impleme
 
   public LocalDate getArrivalDeadline() {
     return arrivalDeadline;
+  }
+
+  public RouteSpecification withDestination(Location newDestination) {
+    return new RouteSpecification(origin, newDestination, arrivalDeadline);
+  }
+
+  public RouteSpecification withArrivalDeadline(LocalDate newDeadline) {
+    return new RouteSpecification(origin, destination, newDeadline);
   }
 
   @Override

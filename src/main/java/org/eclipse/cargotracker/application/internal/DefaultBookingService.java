@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.eclipse.cargotracker.application.BookingService;
+import org.eclipse.cargotracker.application.CargoNotFoundException;
 import org.eclipse.cargotracker.domain.model.cargo.Cargo;
 import org.eclipse.cargotracker.domain.model.cargo.CargoRepository;
 import org.eclipse.cargotracker.domain.model.cargo.Itinerary;
@@ -54,45 +55,39 @@ public class DefaultBookingService implements BookingService {
     return routingService.fetchRoutesForSpecification(cargo.getRouteSpecification());
   }
 
+  private Cargo loadCargo(TrackingId trackingId) {
+    Cargo cargo = cargoRepository.find(trackingId);
+    if (cargo == null) {
+      throw new CargoNotFoundException(trackingId);
+    }
+    return cargo;
+  }
+
   @Override
   public void assignCargoToRoute(Itinerary itinerary, TrackingId trackingId) {
-    Cargo cargo = cargoRepository.find(trackingId);
-
+    Cargo cargo = loadCargo(trackingId);
     cargo.assignToRoute(itinerary);
     cargoRepository.store(cargo);
-
     logger.log(Level.INFO, "Assigned cargo {0} to new route", trackingId);
   }
 
   @Override
   public void changeDestination(TrackingId trackingId, UnLocode unLocode) {
-    Cargo cargo = cargoRepository.find(trackingId);
+    Cargo cargo = loadCargo(trackingId);
     Location newDestination = locationRepository.find(unLocode);
-
-    RouteSpecification routeSpecification =
-        new RouteSpecification(
-            cargo.getOrigin(), newDestination, cargo.getRouteSpecification().getArrivalDeadline());
-    cargo.specifyNewRoute(routeSpecification);
-
+    cargo.changeDestination(newDestination);
     cargoRepository.store(cargo);
-
     logger.log(
         Level.INFO,
         "Changed destination for cargo {0} to {1}",
-        new Object[] {trackingId, routeSpecification.getDestination()});
+        new Object[] {trackingId, newDestination});
   }
 
   @Override
   public void changeDeadline(TrackingId trackingId, LocalDate newDeadline) {
-    Cargo cargo = cargoRepository.find(trackingId);
-
-    RouteSpecification routeSpecification =
-        new RouteSpecification(
-            cargo.getOrigin(), cargo.getRouteSpecification().getDestination(), newDeadline);
-    cargo.specifyNewRoute(routeSpecification);
-
+    Cargo cargo = loadCargo(trackingId);
+    cargo.changeArrivalDeadline(newDeadline);
     cargoRepository.store(cargo);
-
     logger.log(
         Level.INFO,
         "Changed deadline for cargo {0} to {1}",

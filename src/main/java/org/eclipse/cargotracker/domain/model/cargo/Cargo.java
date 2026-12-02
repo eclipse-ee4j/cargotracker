@@ -9,6 +9,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.NamedQuery;
 import jakarta.validation.constraints.NotNull;
 import java.io.Serializable;
+import java.time.LocalDate;
 import java.util.Objects;
 import org.eclipse.cargotracker.domain.model.handling.HandlingEvent;
 import org.eclipse.cargotracker.domain.model.handling.HandlingHistory;
@@ -91,9 +92,9 @@ public class Cargo implements Serializable {
     this.origin = routeSpecification.getOrigin();
     this.routeSpecification = routeSpecification;
 
+    this.itinerary = Itinerary.EMPTY_ITINERARY;
     this.delivery =
         Delivery.derivedFrom(this.routeSpecification, this.itinerary, HandlingHistory.EMPTY);
-    this.itinerary = Itinerary.EMPTY_ITINERARY;
   }
 
   public TrackingId getTrackingId() {
@@ -124,6 +125,16 @@ public class Cargo implements Serializable {
    */
   public Itinerary getItinerary() {
     return this.itinerary == null ? Itinerary.EMPTY_ITINERARY : this.itinerary;
+  }
+
+  public void changeDestination(Location newDestination) {
+    Objects.requireNonNull(newDestination, "Destination is required.");
+    specifyNewRoute(routeSpecification.withDestination(newDestination));
+  }
+
+  public void changeArrivalDeadline(LocalDate newDeadline) {
+    Objects.requireNonNull(newDeadline, "Arrival deadline is required.");
+    specifyNewRoute(routeSpecification.withArrivalDeadline(newDeadline));
   }
 
   /** Specifies a new route for this cargo. */

@@ -14,9 +14,16 @@ import jakarta.validation.constraints.NotNull;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Objects;
 import org.eclipse.cargotracker.domain.model.cargo.Cargo;
+import org.eclipse.cargotracker.domain.model.cargo.Delivery;
+import org.eclipse.cargotracker.domain.model.cargo.HandlingActivity;
+import org.eclipse.cargotracker.domain.model.cargo.Itinerary;
+import org.eclipse.cargotracker.domain.model.cargo.Leg;
 import org.eclipse.cargotracker.domain.model.cargo.TrackingId;
+import org.eclipse.cargotracker.domain.model.cargo.TransportStatus;
 import org.eclipse.cargotracker.domain.model.location.Location;
 import org.eclipse.cargotracker.domain.model.voyage.Voyage;
 
@@ -254,39 +261,128 @@ public class HandlingEvent implements Serializable {
    * optional.
    */
   public enum Type {
+    LOAD(true) {
+      @Override
+      public TransportStatus transportStatus() {
+        return TransportStatus.ONBOARD_CARRIER;
+      }
 
-    // Loaded onto voyage from port location.
-    LOAD(true),
-    // Unloaded from voyage to port location
-    UNLOAD(true),
-    // Received by carrier
-    RECEIVE(false),
-    // Cargo claimed by recepient
-    CLAIM(false),
-    // Cargo went through customs
-    CUSTOMS(false);
+      @Override
+      public boolean isExpectedBy(Itinerary itinerary, HandlingEvent event) {
+        return itinerary.getLegs().stream()
+            .anyMatch(
+                leg ->
+                    leg.getLoadLocation().equals(event.getLocation())
+                        && leg.getVoyage().equals(event.getVoyage()));
+      }
+
+      @Override
+      public HandlingActivity nextExpectedActivity(HandlingEvent last, Itinerary itinerary) {
+        for (Leg leg : itinerary.getLegs()) {
+          if (leg.getLoadLocation().sameIdentityAs(last.getLocation())) {
+            return new HandlingActivity(UNLOAD, leg.getUnloadLocation(), leg.getVoyage());
+          }
+        }
+        return Delivery.NO_ACTIVITY;
+      }
+    },
+    UNLOAD(true) {
+      @Override
+      public TransportStatus transportStatus() {
+        return TransportStatus.IN_PORT;
+      }
+
+      @Override
+      public boolean isExpectedBy(Itinerary itinerary, HandlingEvent event) {
+        return itinerary.getLegs().stream()
+            .anyMatch(
+                leg ->
+                    leg.getUnloadLocation().equals(event.getLocation())
+                        && leg.getVoyage().equals(event.getVoyage()));
+      }
+
+      @Override
+      public HandlingActivity nextExpectedActivity(HandlingEvent last, Itinerary itinerary) {
+        for (Iterator<Leg> it = itinerary.getLegs().iterator(); it.hasNext(); ) {
+          Leg leg = it.next();
+          if (leg.getUnloadLocation().sameIdentityAs(last.getLocation())) {
+            if (it.hasNext()) {
+              Leg next = it.next();
+              return new HandlingActivity(LOAD, next.getLoadLocation(), next.getVoyage());
+            }
+            return new HandlingActivity(CLAIM, leg.getUnloadLocation());
+          }
+        }
+        return Delivery.NO_ACTIVITY;
+      }
+    },
+    RECEIVE(false) {
+      @Override
+      public TransportStatus transportStatus() {
+        return TransportStatus.IN_PORT;
+      }
+
+      @Override
+      public boolean isExpectedBy(Itinerary itinerary, HandlingEvent event) {
+        return itinerary.getLegs().get(0).getLoadLocation().equals(event.getLocation());
+      }
+
+      @Override
+      public HandlingActivity nextExpectedActivity(HandlingEvent last, Itinerary itinerary) {
+        Leg first = itinerary.getLegs().get(0);
+        return new HandlingActivity(LOAD, first.getLoadLocation(), first.getVoyage());
+      }
+    },
+    CLAIM(false) {
+      @Override
+      public TransportStatus transportStatus() {
+        return TransportStatus.CLAIMED;
+      }
+
+      @Override
+      public boolean isExpectedBy(Itinerary itinerary, HandlingEvent event) {
+        List<Leg> legs = itinerary.getLegs();
+        return legs.get(legs.size() - 1).getUnloadLocation().equals(event.getLocation());
+      }
+
+      @Override
+      public HandlingActivity nextExpectedActivity(HandlingEvent last, Itinerary itinerary) {
+        return Delivery.NO_ACTIVITY;
+      }
+    },
+    CUSTOMS(false) {
+      @Override
+      public TransportStatus transportStatus() {
+        return TransportStatus.IN_PORT;
+      }
+
+      @Override
+      public boolean isExpectedBy(Itinerary itinerary, HandlingEvent event) {
+        return true;
+      }
+
+      @Override
+      public HandlingActivity nextExpectedActivity(HandlingEvent last, Itinerary itinerary) {
+        return Delivery.NO_ACTIVITY;
+      }
+    };
 
     private final boolean voyageRequired;
 
-    /**
-     * Private enum constructor.
-     *
-     * @param voyageRequired whether or not a voyage is associated with this event type
-     */
     private Type(boolean voyageRequired) {
       this.voyageRequired = voyageRequired;
     }
 
-    /**
-     * @return True if a voyage association is required for this event type.
-     */
+    public abstract TransportStatus transportStatus();
+
+    public abstract boolean isExpectedBy(Itinerary itinerary, HandlingEvent event);
+
+    public abstract HandlingActivity nextExpectedActivity(HandlingEvent last, Itinerary itinerary);
+
     public boolean requiresVoyage() {
       return voyageRequired;
     }
 
-    /**
-     * @return True if a voyage association is prohibited for this event type.
-     */
     public boolean prohibitsVoyage() {
       return !requiresVoyage();
     }

@@ -3,11 +3,8 @@ package org.eclipse.cargotracker.domain.model.cargo;
 import static org.eclipse.cargotracker.domain.model.cargo.RoutingStatus.MISROUTED;
 import static org.eclipse.cargotracker.domain.model.cargo.RoutingStatus.NOT_ROUTED;
 import static org.eclipse.cargotracker.domain.model.cargo.RoutingStatus.ROUTED;
-import static org.eclipse.cargotracker.domain.model.cargo.TransportStatus.CLAIMED;
-import static org.eclipse.cargotracker.domain.model.cargo.TransportStatus.IN_PORT;
 import static org.eclipse.cargotracker.domain.model.cargo.TransportStatus.NOT_RECEIVED;
 import static org.eclipse.cargotracker.domain.model.cargo.TransportStatus.ONBOARD_CARRIER;
-import static org.eclipse.cargotracker.domain.model.cargo.TransportStatus.UNKNOWN;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
@@ -20,7 +17,6 @@ import jakarta.validation.constraints.NotNull;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.Iterator;
 import java.util.Objects;
 import org.eclipse.cargotracker.domain.model.handling.HandlingEvent;
 import org.eclipse.cargotracker.domain.model.handling.HandlingHistory;
@@ -208,22 +204,7 @@ public class Delivery implements Serializable {
   }
 
   private TransportStatus calculateTransportStatus() {
-    if (lastEvent == null) {
-      return NOT_RECEIVED;
-    }
-
-    switch (lastEvent.getType()) {
-      case LOAD:
-        return ONBOARD_CARRIER;
-      case UNLOAD:
-      case RECEIVE:
-      case CUSTOMS:
-        return IN_PORT;
-      case CLAIM:
-        return CLAIMED;
-      default:
-        return UNKNOWN;
-    }
+    return lastEvent == null ? NOT_RECEIVED : lastEvent.getType().transportStatus();
   }
 
   private Location calculateLastKnownLocation() {
@@ -270,44 +251,7 @@ public class Delivery implements Serializable {
       return new HandlingActivity(HandlingEvent.Type.RECEIVE, routeSpecification.getOrigin());
     }
 
-    switch (lastEvent.getType()) {
-      case LOAD:
-        for (Leg leg : itinerary.getLegs()) {
-          if (leg.getLoadLocation().sameIdentityAs(lastEvent.getLocation())) {
-            return new HandlingActivity(
-                HandlingEvent.Type.UNLOAD, leg.getUnloadLocation(), leg.getVoyage());
-          }
-        }
-
-        return NO_ACTIVITY;
-
-      case UNLOAD:
-        for (Iterator<Leg> iterator = itinerary.getLegs().iterator(); iterator.hasNext(); ) {
-          Leg leg = iterator.next();
-
-          if (leg.getUnloadLocation().sameIdentityAs(lastEvent.getLocation())) {
-            if (iterator.hasNext()) {
-              Leg nextLeg = iterator.next();
-              return new HandlingActivity(
-                  HandlingEvent.Type.LOAD, nextLeg.getLoadLocation(), nextLeg.getVoyage());
-            } else {
-              return new HandlingActivity(HandlingEvent.Type.CLAIM, leg.getUnloadLocation());
-            }
-          }
-        }
-
-        return NO_ACTIVITY;
-
-      case RECEIVE:
-        Leg firstLeg = itinerary.getLegs().iterator().next();
-
-        return new HandlingActivity(
-            HandlingEvent.Type.LOAD, firstLeg.getLoadLocation(), firstLeg.getVoyage());
-
-      case CLAIM:
-      default:
-        return NO_ACTIVITY;
-    }
+    return lastEvent.getType().nextExpectedActivity(lastEvent, itinerary);
   }
 
   private RoutingStatus calculateRoutingStatus(
